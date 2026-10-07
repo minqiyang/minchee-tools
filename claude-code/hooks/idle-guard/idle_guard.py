@@ -15,7 +15,9 @@ Modes (the last command-line argument):
   prompt  UserPromptSubmit hook: if the last turn ended more than the idle limit ago and the context
           is at least the token threshold, block the first prompt once. A blocked prompt is never sent
           to the model, so it costs no tokens. Sending the same prompt again goes through. Slash
-          commands are never blocked.
+          commands are never blocked. Prompts that Claude Code sends by itself (background-task
+          notifications, messages from subagents or other sessions) are never blocked: no person is
+          there to send them again, so a block would drop them. See MACHINE_PROMPT_PREFIXES.
   clear   SessionStart hook (matcher "clear"): print a resume hint for the fresh session, and stop the
           notification timer (the cleared session has nothing to compact).
   timer   Started by the stop hook, not by Claude Code. Sleeps until the notification time, then sends one
@@ -62,6 +64,25 @@ DEFAULT_MESSAGE = (
 
 NOTIFY_TITLE = "Idle guard"
 NOTIFY_MESSAGE = "Cache expires in about {remaining} min. Context is about {tokens} tokens. Run /compact now?"
+
+# UserPromptSubmit also fires for prompts that Claude Code sends by itself. Newer versions say who sent the
+# prompt in the "source" field ("user" is a person). Without that field (2.1.292 and older), these prompts
+# are recognized by the text that Claude Code puts at their start. A scheduled task whose prompt is plain
+# text has no such text, so it is recognized only when "source" is present.
+MACHINE_PROMPT_PREFIXES = (
+    "<task-notification",                       # background command, agent, or monitor finished
+    "<agent-message",                           # subagent report
+    "<cross-session-message",                   # message from another session
+    "<teammate-message",
+    "<channel source=",                         # channel (MCP server) message
+    "<input source=",                           # plugin message
+    "<<autonomous-loop",                        # /loop wakeup
+    "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+    "Another Claude session sent a message",
+    "A peer session sent a message",
+    "The coordinator sent a message",
+    "Your claude.ai usage limit has reset.",    # automatic continue after a usage limit
+)
 
 DEFAULT_CLEAR_HINT = (
     "The session was just cleared to save tokens. Before acting, rebuild the working state from disk: "
@@ -322,9 +343,17 @@ def run_timer(claude_pid, state_dir, notify_after, idle_limit, min_tokens,
     notify(NOTIFY_TITLE, body)
 
 
+def _from_person(data):
+    """True if a person sent this prompt, False if Claude Code sent it by itself."""
+    source = data.get("source")
+    if source:
+        return source == "user"
+    return not str(data.get("prompt", "")).lstrip().startswith(MACHINE_PROMPT_PREFIXES)
+
+
 def _prompt_reason(data, state_dir, idle_limit, min_tokens, now):
     """The block message for this prompt, or "" to let it through."""
-    if str(data.get("prompt", "")).lstrip().startswith("/"):
+    if str(data.get("prompt", "")).lstrip().startswith("/") or not _from_person(data):
         return ""
     last_path, warned_path = _state_paths(state_dir, data.get("session_id"))
     try:

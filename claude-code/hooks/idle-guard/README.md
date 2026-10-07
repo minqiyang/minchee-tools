@@ -31,7 +31,7 @@ These facts were checked against the official docs on 2026-09-30. Recheck them i
 | Event | Behavior |
 |---|---|
 | `Stop` | Records when the session's last turn ended. Any turn refreshes the cache, including turns started by background-task notifications. Also keeps one background timer running per Claude Code process (see below). |
-| `UserPromptSubmit` | If the last turn ended more than 1 hour ago **and** the context is at least 150K tokens, blocks your first message once and shows why. Send the same message again to go through. Slash commands are never blocked. |
+| `UserPromptSubmit` | If the last turn ended more than 1 hour ago **and** the context is at least 150K tokens, blocks your first message once and shows why. Send the same message again to go through. Slash commands are never blocked. Prompts that Claude Code sends by itself are never blocked (see [Prompts from Claude Code](#prompts-from-claude-code)). |
 | `SessionStart` (matcher `clear`) | After `/clear`, tells the fresh session to rebuild its state from disk (memory files, handoff file), and stops the timer. |
 
 ### The notification
@@ -88,10 +88,30 @@ use your own language. A per-project hint file can name that project's handoff f
 
 State files older than 30 days are pruned automatically.
 
+## Prompts from Claude Code
+
+`UserPromptSubmit` also fires for prompts that no person typed: a background command, agent, or monitor that
+finishes (`<task-notification>`), a subagent report, a message from another session or from a coordinator, a
+channel message, a `/loop` wakeup, a scheduled task, and the automatic continue after a usage limit
+([hooks reference](https://code.claude.com/docs/en/hooks.md#userpromptsubmit)). No person is there to send a
+blocked prompt again, so a block drops it. For example, a coordinator idle for over an hour would lose the
+notification that its worker finished. The guard never blocks these prompts:
+
+- If the hook input has a `source` field, only `source: "user"` can be blocked. Claude Code 2.1.292 declares
+  this field but does not send it yet.
+- Without `source`, the guard checks the start of the prompt for the text that Claude Code adds to these
+  prompts, such as `<task-notification>` or "Another Claude session sent a message". The list is
+  `MACHINE_PROMPT_PREFIXES` in `idle_guard.py`.
+
+Limit: a scheduled task (`CronCreate`, `/loop` with your own prompt) delivers your prompt text as is. The guard
+cannot tell it from a typed prompt until Claude Code sends `source`. If such a task fires after more than an
+hour of idle time and the context is over the threshold, it is blocked once. Use `IDLE_GUARD_DISABLE=1` for
+sessions that run long-interval scheduled tasks.
+
 ## Background agents
 
-If a script sends prompts to a Claude Code session (for example, a coordinator that dispatches work to worker
-sessions), a worker idle for over an hour would have its next prompt blocked once. Start such sessions with
+If a script types prompts into a Claude Code session (for example, a coordinator that sends text to a worker's
+terminal pane), the prompt looks typed, so a worker idle for over an hour would have its next prompt blocked once. Start such sessions with
 `IDLE_GUARD_DISABLE=1` in their environment, or start a fresh session instead of reusing one idle that long. A fresh
 session has no state file and is never blocked.
 

@@ -64,6 +64,38 @@ class IdleGuardTest(unittest.TestCase):
         self.assertEqual(idle_guard.main(["x", "prompt"], io.StringIO('{"session_id": "s2", "prompt": "go"}'),
                                          now=9000), "")
 
+    def test_prompts_from_claude_code_pass(self):
+        notification = ("<task-notification>\n<task-id>bk7oh59g4</task-id>\n<status>completed</status>\n"
+                        "<summary>Background command \"Dispatch Item D\" completed (exit code 0)</summary>\n"
+                        "</task-notification>")
+        prompts = [notification, "\n" + notification,
+                   '<agent-message from="a963edbe49557864c">\n[Subagent hand-back] done',
+                   '<cross-session-message from="tools">\nreview round 2</cross-session-message>',
+                   '<teammate-message teammate_id="w1">\nfinished</teammate-message>',
+                   '<channel source="slack">\nping</channel>',
+                   "<<autonomous-loop-dynamic>>",
+                   'Another Claude session sent a message:\n<agent-message from="a07263e4413a2968e">',
+                   "A peer session sent a message while you were working:\nhi",
+                   "The coordinator sent a message while you were working:\nRound 2",
+                   "Your claude.ai usage limit has reset. Continue the task you were working on."]
+        self.run_hook("stop", 1000)
+        for prompt in prompts:
+            self.assertEqual(self.run_hook("prompt", 9000, prompt=prompt), "", prompt)
+        # The warning is still unused, so the person's first prompt is blocked.
+        self.assertEqual(json.loads(self.run_hook("prompt", 9000, prompt="go"))["decision"], "block")
+
+    def test_source_field_decides_when_present(self):
+        self.run_hook("stop", 1000)
+        for source in ("sdk", "system", "loop_wakeup", "schedule_wakeup", "poll_event"):
+            self.assertEqual(self.run_hook("prompt", 9000, prompt="check the deploy", source=source), "", source)
+        out = self.run_hook("prompt", 9000, prompt="<task-notification> pasted by hand", source="user")
+        self.assertEqual(json.loads(out)["decision"], "block")
+
+    def test_wrapper_text_later_in_a_prompt_is_still_blocked(self):
+        self.run_hook("stop", 1000)
+        out = self.run_hook("prompt", 9000, prompt="why did this fail?\n<task-notification>...</task-notification>")
+        self.assertEqual(json.loads(out)["decision"], "block")
+
     def test_message_template_file(self):
         path = os.path.join(self.tmp.name, "msg.txt")
         with open(path, "w", encoding="utf-8") as f:
