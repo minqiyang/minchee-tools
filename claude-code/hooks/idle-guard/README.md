@@ -31,13 +31,13 @@ These facts were checked against the official docs on 2026-09-30. Recheck them i
 | Event | Behavior |
 |---|---|
 | `Stop` | Records when the session's last turn ended. Any turn refreshes the cache, including turns started by background-task notifications. Also keeps one background timer running per Claude Code process (see below). |
-| `UserPromptSubmit` | If the last turn ended more than 1 hour ago **and** the context is at least 100K tokens, blocks your first message once and shows why. Send the same message again to go through. Slash commands are never blocked. |
+| `UserPromptSubmit` | If the last turn ended more than 1 hour ago **and** the context is at least 150K tokens, blocks your first message once and shows why. Send the same message again to go through. Slash commands are never blocked. |
 | `SessionStart` (matcher `clear`) | After `/clear`, tells the fresh session to rebuild its state from disk (memory files, handoff file), and stops the timer. |
 
 ### The notification
 
 After a turn ends, a small detached timer waits. If 50 minutes pass with no new activity and the context is at
-least 100K tokens, it sends one notification, for example: "Cache expires in about 10 min. Context is about
+least 150K tokens, it sends one notification, for example: "Cache expires in about 10 min. Context is about
 406.9k tokens. Run /compact now?". It does not run anything for you.
 
 - New activity (a new turn, or any write to the session transcript) pushes the notification back.
@@ -78,7 +78,7 @@ To uninstall, remove the three entries whose command contains `idle_guard.py` fr
 | `IDLE_GUARD_DISABLE` | unset; `1` turns the hook off for that session |
 | `IDLE_GUARD_SECONDS` | `3600` |
 | `IDLE_GUARD_NOTIFY_SECONDS` | `3000` (50 minutes); `0` turns the notification off |
-| `IDLE_GUARD_MIN_TOKENS` | `100000`; `0` acts on idle time alone |
+| `IDLE_GUARD_MIN_TOKENS` | `150000`; `0` acts on idle time alone |
 | `IDLE_GUARD_STATE_DIR` | `~/.claude/state/idle_guard` |
 | Block message | `IDLE_GUARD_MESSAGE_FILE`, else `~/.config/idle-guard/message.txt`, else built-in English. Replaced: `{minutes}` (idle minutes), `{limit}` (idle limit in minutes), `{tokens}` (context size in k, e.g. 406.9k). |
 | Hint after `/clear` | `IDLE_GUARD_CLEAR_HINT_FILE`, else `<project>/.claude/idle_guard_clear_hint.md`, else `~/.config/idle-guard/clear_hint.txt`, else built-in. |

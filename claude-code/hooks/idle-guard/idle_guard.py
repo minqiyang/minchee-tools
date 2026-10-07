@@ -34,7 +34,7 @@ Configuration (all optional):
   IDLE_GUARD_NOTIFY_SECONDS   send the notification after this much idle time (default 3000, i.e. 50 minutes);
                               0 turns the notification off
   IDLE_GUARD_MIN_TOKENS       only block or notify when the context is at least this many tokens (default
-                              100000; 0 acts on idle time alone)
+                              150000; 0 acts on idle time alone)
   IDLE_GUARD_STATE_DIR        state directory (default ~/.claude/state/idle_guard)
   IDLE_GUARD_MESSAGE_FILE     block message template (default file: ~/.config/idle-guard/message.txt).
                               Replaced: "{minutes}" idle minutes; "{limit}" idle limit in minutes;
@@ -361,7 +361,7 @@ def main(argv, stdin, now=None):
         data = {}
     state_dir = os.path.expanduser(os.environ.get("IDLE_GUARD_STATE_DIR", "~/.claude/state/idle_guard"))
     idle_limit = _float_env("IDLE_GUARD_SECONDS", 3600)
-    min_tokens = _float_env("IDLE_GUARD_MIN_TOKENS", 100000)
+    min_tokens = _float_env("IDLE_GUARD_MIN_TOKENS", 150000)
     notify_after = _float_env("IDLE_GUARD_NOTIFY_SECONDS", 3000)
 
     if mode == "stop":
