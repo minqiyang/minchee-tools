@@ -1,6 +1,6 @@
 ---
 name: open-in-rex
-description: "Use when the user wants to continue a Claude desktop app session in the Rex terminal (the CLI): 在 Rex 里打开这个会话, 在 CLI 里续上, 在终端里继续这个会话, 把这个会话转到 Rex, 复制续接命令, open this session in Rex, continue this in the CLI. Opens a new Rex tab that runs claude --resume for this session, or for another session the user names by its sidebar title. Can also copy the resume command."
+description: "Use when the user wants to continue a Claude desktop app session in the Rex terminal (the CLI), or wants the resume command copied, in any language of the request. Opens a new Rex tab that runs claude --resume for this session, or for another session the user names by its sidebar title."
 ---
 
 # Open in Rex
