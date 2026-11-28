@@ -7,7 +7,7 @@ A standalone Python linter that validates local AI coding agent configs, rule bu
 `agent_config_lint.py` checks seven classes of configuration drift in one command:
 
 - **Prose budget and global symlinks**: fails if the global `AGENTS.md` exceeds its configured line or word limit, or if any tool-specific symlink points elsewhere.
-- **Skill mirror parity and conflicts**: verifies that every skill in the canonical folder is symlinked (not copied) into each mirror folder, and fails when both sides of a conflicting skill pair are active.
+- **Skill mirror parity and conflicts**: verifies that every skill in the canonical folder is symlinked (not copied) into each mirror folder, and fails when both sides of a conflicting skill pair are active. Folders in `skills.extra_dirs` are checked for conflicts together with the canonical folder, but not for parity.
 - **Project rule pairs**: verifies that each listed project folder exposes both `CLAUDE.md` and `AGENTS.md` resolving to the same file.
 - **Claude settings alignment**: checks empty attribution, disabled plugins, absent banned `modelSettings` keys, and registered `PreToolUse` hooks.
 - **Codex config alignment**: checks `service_tier`, reasoning efforts, second-tier subagent model parity, disabled plugins, `features.hooks`, `hooks.json`, and duplicate lines in `default.rules`.

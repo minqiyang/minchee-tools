@@ -180,6 +180,19 @@ class AgentConfigLintTests(unittest.TestCase):
             self.assertIn("skill_conflicts", failed_checks)
             self.assertIn("project_rule_pairs", failed_checks)
 
+    def test_catches_conflicting_skill_in_extra_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            policy = self._make_clean_env(root)
+            extra = root / ".gemini" / "skills"
+            (extra / "ego-browser").mkdir(parents=True)
+            policy["skills"]["extra_dirs"] = [str(extra)]
+
+            findings = lint.run_all_checks(policy)
+            failed = [f for f in findings if f.status == "FAIL"]
+            self.assertEqual([f.check for f in failed], ["skill_conflicts"])
+            self.assertEqual(failed[0].path, str(extra))
+
     def test_catches_codex_downgrade_duplicates_and_stale_hook_reference(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -200,6 +200,11 @@ def check_skills(cfg: dict[str, Any]) -> list[Finding]:
                 )
             )
 
+    # An agent that loads an extra folder also loads the canonical folder.
+    for extra_str in cfg.get("extra_dirs", []):
+        extra_dir = expand(extra_str)
+        all_active_by_dir[extra_dir] = {**canonical_skills, **_list_skills(extra_dir, ignore)}
+
     for pair in cfg.get("conflicts", []):
         if len(pair) != 2:
             continue
