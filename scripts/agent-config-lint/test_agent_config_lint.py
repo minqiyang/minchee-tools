@@ -193,6 +193,25 @@ class AgentConfigLintTests(unittest.TestCase):
             self.assertEqual([f.check for f in failed], ["skill_conflicts"])
             self.assertEqual(failed[0].path, str(extra))
 
+    def test_checks_antigravity_pretool_hook_registration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            policy = self._make_clean_env(root)
+            hooks = root / "antigravity-hooks.json"
+            group = {"PreToolUse": [{"matcher": "*", "hooks": [{"command": "python3 ~/.claude/hooks/agent_guard.py"}]}]}
+            policy["antigravity"] = {"hooks_paths": [str(hooks)], "required_pretool_hooks": ["agent_guard.py"]}
+
+            def failed_checks() -> list[str]:
+                return [f.check for f in lint.run_all_checks(policy) if f.status == "FAIL"]
+
+            self.assertEqual(failed_checks(), ["antigravity_pretool_hook"])
+            hooks.write_text(json.dumps({"other": {"PreInvocation": [{"command": "true"}]}}), encoding="utf-8")
+            self.assertEqual(failed_checks(), ["antigravity_pretool_hook"])
+            hooks.write_text(json.dumps({"agent-guard": {"enabled": False, **group}}), encoding="utf-8")
+            self.assertEqual(failed_checks(), ["antigravity_pretool_hook"])
+            hooks.write_text(json.dumps({"agent-guard": group}), encoding="utf-8")
+            self.assertEqual(failed_checks(), [])
+
     def test_catches_codex_downgrade_duplicates_and_stale_hook_reference(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

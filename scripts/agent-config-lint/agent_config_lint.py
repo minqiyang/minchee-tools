@@ -539,6 +539,38 @@ def check_codex_config(cfg: dict[str, Any]) -> tuple[list[Finding], list[str]]:
     return findings, codex_hook_cmds
 
 
+def check_antigravity_hooks(cfg: dict[str, Any]) -> list[Finding]:
+    findings: list[Finding] = []
+    for path_str in cfg.get("hooks_paths", []):
+        hooks_path = expand(path_str)
+        if not hooks_path.is_file():
+            findings.append(
+                Finding(check="antigravity_pretool_hook", status="FAIL", path=str(hooks_path), message=f"Missing {hooks_path}")
+            )
+            continue
+        data = json.loads(hooks_path.read_text(encoding="utf-8"))
+        pretool_cmds: list[str] = []
+        for spec in data.values() if isinstance(data, dict) else []:
+            if isinstance(spec, dict) and spec.get("enabled", True) is not False:
+                pretool_cmds.extend(_hook_commands(spec, "PreToolUse"))
+        for req in cfg.get("required_pretool_hooks", []):
+            found = any(req in cmd for cmd in pretool_cmds)
+            findings.append(
+                Finding(
+                    check="antigravity_pretool_hook",
+                    status="PASS" if found else "FAIL",
+                    path=str(hooks_path),
+                    message=(
+                        f"Antigravity PreToolUse hook '{req}' is registered."
+                        if found
+                        else f"Required PreToolUse hook '{req}' missing from {hooks_path}."
+                    ),
+                    fix="Add the agent-guard entry from its README to this hooks.json." if not found else None,
+                )
+            )
+    return findings
+
+
 def check_stale_hooks(
     checks: list[dict[str, str]],
     project_dirs: list[str],
@@ -750,6 +782,8 @@ def run_all_checks(
         x_findings, x_hooks = check_codex_config(policy["codex"])
         findings.extend(x_findings)
         active_hooks.extend(x_hooks)
+    if "antigravity" in policy:
+        findings.extend(check_antigravity_hooks(policy["antigravity"]))
     if "stale_hook_checks" in policy:
         findings.extend(check_stale_hooks(policy["stale_hook_checks"], project_dirs, active_hooks))
     if "scheduled_tasks" in policy:
