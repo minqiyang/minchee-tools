@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -43,6 +44,56 @@ class AgentGuardTests(unittest.TestCase):
         )
         self.assertIsNotNone(reason)
         self.assertIn("AI attribution", reason)
+
+    def test_blocks_attribution_in_message_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "repo"))
+            for rel in ("msg.txt", os.path.join("repo", "inner.txt")):
+                with open(os.path.join(tmp, rel), "w", encoding="utf-8") as fh:
+                    fh.write("feat: add guard\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n")
+            with open(os.path.join(tmp, "clean.txt"), "w", encoding="utf-8") as fh:
+                fh.write("feat: add guard\n")
+
+            def run(command: str) -> str | None:
+                payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": tmp}
+                return agent_guard.evaluate(payload, cfg=self.cfg)
+
+            for command in (
+                "git commit -F msg.txt",
+                "git commit -Fmsg.txt",
+                "git commit --file=msg.txt",
+                "git tag -a v1 --file msg.txt",
+                "git -C repo commit -F inner.txt",
+                f"git commit -F {os.path.join(tmp, 'msg.txt')}",
+                "gh pr create --title Fix --body-file msg.txt",
+                "gh issue comment 3 -F msg.txt",
+                "gh release create v1 --notes-file=msg.txt",
+            ):
+                self.assertIsNotNone(run(command), command)
+
+            for command in (
+                "git commit -F clean.txt",
+                "git commit -F missing.txt",
+                "git commit -F -",
+                "gh pr create --title Fix --body-file clean.txt",
+                "git add -f msg.txt",
+            ):
+                self.assertIsNone(run(command), command)
+
+    def test_blocks_attribution_in_issue_review_and_file_push_tools(self) -> None:
+        text = "Done.\n\nGenerated with Claude Code"
+        for tool in (
+            "mcp__github__issue_write",
+            "mcp__github__add_comment_to_pending_review",
+            "mcp__t3-code__comment_on_issue",
+        ):
+            self.assertIsNotNone(self._eval(tool, {"body": text}), tool)
+        for tool in ("mcp__github__push_files", "mcp__github__create_or_update_file"):
+            self.assertIsNotNone(self._eval(tool, {"message": text}), tool)
+            self.assertIsNone(
+                self._eval(tool, {"message": "Add docs", "content": text, "files": [{"content": text}]}),
+                tool,
+            )
 
     def test_allows_normal_commit_and_human_coauthor(self) -> None:
         self.assertIsNone(
@@ -160,6 +211,28 @@ class AgentGuardTests(unittest.TestCase):
             rc2 = agent_guard.main(["agent_guard.py", "--exit-code-2"], io.StringIO(payload))
         self.assertEqual(rc2, 2)
         self.assertIn("git reset --hard", err.getvalue())
+
+    def test_antigravity_payload_gets_antigravity_output(self) -> None:
+        def run(name: str, args: dict) -> str:
+            payload = {
+                "hookEventName": "PreToolUse",
+                "cwd": "/tmp",
+                "lastUserInput": "please run git reset --hard",
+                "toolCall": {"id": "t1", "name": name, "args": args},
+            }
+            buf = io.StringIO()
+            with mock.patch("sys.stdout", buf):
+                rc = agent_guard.main(["agent_guard.py"], io.StringIO(json.dumps(payload)))
+            self.assertEqual(rc, 0)
+            return buf.getvalue()
+
+        denied = json.loads(run("run_command", {"CommandLine": "git -C repo reset --hard"}))
+        self.assertEqual(denied["decision"], "deny")
+        self.assertIn("git reset --hard", denied["reason"])
+        # Antigravity denies the call on any output that is not a decision, `{}` included.
+        self.assertEqual(run("run_command", {"CommandLine": "git status"}), "")
+        self.assertEqual(run("write_file", {"Path": "/tmp/a.txt", "Content": "x"}), "")
+        self.assertEqual(run("run_command", {}), "")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse guard hook for Claude Code and Codex.
+"""PreToolUse guard hook for Claude Code, Codex, and Antigravity.
 
 Deterministically blocks recurring policy violations before a tool runs:
   1. AI attribution in git commits, git tags, GitHub PRs, issues, or releases.
@@ -98,6 +98,23 @@ GH_TEXT_SCOPES = {
     ("release", "create"),
     ("release", "edit"),
 }
+
+GIT_MESSAGE_FILE_FLAGS = ("--file",)
+GH_MESSAGE_FILE_FLAGS = ("--body-file", "--notes-file")
+MAX_MESSAGE_FILE_BYTES = 1_000_000
+
+MCP_TEXT_TOOL_TOKENS = (
+    "pull_request",
+    "create_issue",
+    "issue_comment",
+    "issue_write",
+    "comment_on_issue",
+    "pending_review",
+    "create_release",
+    "git_commit",
+)
+# These tools also carry file contents, so only their commit message is checked.
+MCP_COMMIT_MESSAGE_TOOL_TOKENS = ("push_files", "create_or_update_file")
 
 
 def load_guard_config() -> dict[str, Any]:
@@ -231,21 +248,69 @@ def git_subcommand(tokens: list[str]) -> tuple[str | None, list[str]]:
     return None, []
 
 
+def message_file_paths(args: list[str], long_flags: tuple[str, ...]) -> list[str]:
+    """Return the files that `-F` or one of long_flags names in args."""
+    paths: list[str] = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "-F" or arg in long_flags:
+            if i + 1 < len(args):
+                paths.append(args[i + 1])
+            i += 2
+            continue
+        if arg.startswith("-F") and not arg.startswith("--"):
+            paths.append(arg[2:])
+        for flag in long_flags:
+            if arg.startswith(flag + "="):
+                paths.append(arg[len(flag) + 1 :])
+        i += 1
+    return paths
+
+
+def read_message_files(paths: list[str], base_dirs: list[str]) -> str:
+    """Return the text of the message files that exist and are small enough to read."""
+    chunks: list[str] = []
+    for raw in paths:
+        if raw in ("", "-"):
+            continue
+        path = os.path.expanduser(raw)
+        candidates = [path] if os.path.isabs(path) else [os.path.join(b, path) for b in base_dirs]
+        for candidate in candidates:
+            try:
+                if os.path.getsize(candidate) > MAX_MESSAGE_FILE_BYTES:
+                    continue
+                with open(candidate, encoding="utf-8", errors="replace") as fh:
+                    chunks.append(fh.read())
+                break
+            except OSError:
+                continue
+    return "\n".join(chunks)
+
+
+def git_work_dirs(tokens: list[str]) -> list[str]:
+    return [tokens[i + 1] for i in range(1, len(tokens) - 1) if tokens[i] == "-C"]
+
+
 def check_shell_segment(
     segment: str,
     full_command: str,
     cfg: dict[str, Any],
+    cwd: str | None = None,
 ) -> str | None:
     tokens = strip_command_wrappers(tokenize_segment(segment))
     if not tokens:
         return None
     exe = os.path.basename(tokens[0])
+    base_dirs = [d for d in (cwd, os.getcwd()) if d]
 
     # 1. Git checks
     if exe == "git":
         sub, args = git_subcommand(tokens)
         if sub in ("commit", "tag") and cfg.get("block_ai_attribution"):
-            hit = find_attribution(full_command)
+            files = message_file_paths(args, GIT_MESSAGE_FILE_FLAGS)
+            dirs = [os.path.join(b, d) for d in git_work_dirs(tokens) for b in base_dirs]
+            hit = find_attribution(full_command + "\n" + read_message_files(files, dirs + base_dirs))
             if hit:
                 return (
                     f"agent-guard: blocked AI attribution in `git {sub}`: {hit}. "
@@ -280,7 +345,8 @@ def check_shell_segment(
                         "Never bypass required checks or branch protection."
                     )
         if scope in GH_TEXT_SCOPES and cfg.get("block_ai_attribution"):
-            hit = find_attribution(full_command)
+            files = message_file_paths(args, GH_MESSAGE_FILE_FLAGS)
+            hit = find_attribution(full_command + "\n" + read_message_files(files, base_dirs))
             if hit:
                 return (
                     f"agent-guard: blocked AI attribution in `gh {scope[0]} {scope[1]}`: {hit}. "
@@ -444,6 +510,10 @@ def check_delegation_input(tool_input: dict[str, Any], cfg: dict[str, Any]) -> s
     return None
 
 
+def is_antigravity_payload(payload: Any) -> bool:
+    return isinstance(payload, dict) and isinstance(payload.get("toolCall"), dict)
+
+
 def evaluate(payload: dict[str, Any], cfg: dict[str, Any] | None = None) -> str | None:
     """Return a denial reason string, or None to allow the tool call."""
     if os.environ.get("AGENT_GUARD_DISABLE") == "1":
@@ -451,6 +521,13 @@ def evaluate(payload: dict[str, Any], cfg: dict[str, Any] | None = None) -> str 
     if not isinstance(payload, dict):
         return None
     cfg = load_guard_config() if cfg is None else cfg
+    if is_antigravity_payload(payload):
+        tool_call = payload["toolCall"]
+        payload = {
+            "tool_name": tool_call.get("name"),
+            "tool_input": tool_call.get("args"),
+            "cwd": payload.get("cwd"),
+        }
     tool_name = str(payload.get("tool_name") or "").strip()
     tool_input = payload.get("tool_input")
     if not tool_name or not isinstance(tool_input, dict):
@@ -468,18 +545,22 @@ def evaluate(payload: dict[str, Any], cfg: dict[str, Any] | None = None) -> str 
         )
         if not isinstance(cmd, str) or not cmd.strip():
             return None
+        cwd = payload.get("cwd")
         for seg in split_shell_segments(cmd):
-            reason = check_shell_segment(seg, cmd, cfg)
+            reason = check_shell_segment(seg, cmd, cfg, cwd if isinstance(cwd, str) else None)
             if reason:
                 return reason
         return None
 
     # MCP / native PR, issue, release, or commit tools
-    if cfg.get("block_ai_attribution") and any(
-        tok in low_tool
-        for tok in ("pull_request", "create_issue", "issue_comment", "create_release", "git_commit")
-    ):
-        for text in _iter_strings(tool_input):
+    if cfg.get("block_ai_attribution"):
+        if any(tok in low_tool for tok in MCP_COMMIT_MESSAGE_TOOL_TOKENS):
+            checked: Any = tool_input.get("message")
+        elif any(tok in low_tool for tok in MCP_TEXT_TOOL_TOKENS):
+            checked = tool_input
+        else:
+            checked = None
+        for text in _iter_strings(checked):
             hit = find_attribution(text)
             if hit:
                 return (
@@ -516,6 +597,16 @@ def main(argv: list[str] | None = None, stdin: Any = None) -> int:
     try:
         payload = json.load(stdin)
     except ValueError:
+        return 0
+    if is_antigravity_payload(payload):
+        # Antigravity treats `{}`, a non-zero exit, and invalid JSON as a denial.
+        # Only exit 0 with empty stdout lets the tool call go ahead.
+        try:
+            reason = evaluate(payload)
+        except Exception:
+            reason = None
+        if reason:
+            print(json.dumps({"decision": "deny", "reason": reason}, ensure_ascii=False))
         return 0
     reason = evaluate(payload)
     if not reason:
