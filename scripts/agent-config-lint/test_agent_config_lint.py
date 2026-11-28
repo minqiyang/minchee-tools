@@ -26,9 +26,9 @@ class AgentConfigLintTests(unittest.TestCase):
 
         (claude_skills / "ardia").symlink_to(agents_skills / "ardia")
 
-        proj_claude = proj_dir / "CLAUDE.md"
-        proj_claude.write_text("# Project\n\n- Normal rule.\n", encoding="utf-8")
-        (proj_dir / "AGENTS.md").symlink_to("CLAUDE.md")
+        proj_agents = proj_dir / "AGENTS.md"
+        proj_agents.write_text("# Project\n\n- Normal rule.\n", encoding="utf-8")
+        (proj_dir / "CLAUDE.md").symlink_to("AGENTS.md")
 
         guard_script = hooks_dir / "agent_guard.py"
         guard_script.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
@@ -170,8 +170,8 @@ class AgentConfigLintTests(unittest.TestCase):
             (mirror / "ardia").mkdir()
             (Path(policy["skills"]["canonical_dir"]) / "ego-browser").mkdir()
 
-            # Remove project AGENTS.md symlink
-            (Path(policy["project_rule_dirs"][0]) / "AGENTS.md").unlink()
+            # Remove project CLAUDE.md symlink
+            (Path(policy["project_rule_dirs"][0]) / "CLAUDE.md").unlink()
 
             findings = lint.run_all_checks(policy)
             failed_checks = {f.check for f in findings if f.status == "FAIL"}
@@ -179,6 +179,19 @@ class AgentConfigLintTests(unittest.TestCase):
             self.assertIn("skill_sync", failed_checks)
             self.assertIn("skill_conflicts", failed_checks)
             self.assertIn("project_rule_pairs", failed_checks)
+
+    def test_rejects_project_pair_with_claude_md_as_the_real_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            policy = self._make_clean_env(root)
+            proj = Path(policy["project_rule_dirs"][0])
+            # Reverse the pair: CLAUDE.md holds the text, AGENTS.md links to it.
+            (proj / "CLAUDE.md").unlink()
+            (proj / "AGENTS.md").rename(proj / "CLAUDE.md")
+            (proj / "AGENTS.md").symlink_to("CLAUDE.md")
+
+            failed = [f for f in lint.run_all_checks(policy) if f.status == "FAIL"]
+            self.assertEqual([f.check for f in failed], ["project_rule_pairs"])
 
     def test_catches_conflicting_skill_in_extra_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

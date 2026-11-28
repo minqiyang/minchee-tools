@@ -258,7 +258,7 @@ def check_project_rule_pairs(dirs: list[str]) -> list[Finding]:
                     status="FAIL",
                     path=str(d),
                     message=f"Missing {', '.join(missing)} in {d}.",
-                    fix="Symlink AGENTS.md <-> CLAUDE.md so Claude Code, Codex, and Antigravity read the same rules.",
+                    fix="Keep the rules in AGENTS.md and symlink CLAUDE.md to it so Claude Code, Codex, and Antigravity read the same rules.",
                 )
             )
         elif os.path.realpath(claude_md) != os.path.realpath(agents_md):
@@ -268,7 +268,18 @@ def check_project_rule_pairs(dirs: list[str]) -> list[Finding]:
                     status="FAIL",
                     path=str(d),
                     message=f"CLAUDE.md and AGENTS.md in {d} are separate files, not linked to one source of truth.",
-                    fix="Merge into one file and symlink the other.",
+                    fix="Merge into AGENTS.md and make CLAUDE.md a symlink to it.",
+                )
+            )
+        elif agents_md.is_symlink() or not claude_md.is_symlink():
+            # The rule text lives in AGENTS.md; CLAUDE.md only points to it.
+            findings.append(
+                Finding(
+                    check="project_rule_pairs",
+                    status="FAIL",
+                    path=str(d),
+                    message=f"AGENTS.md in {d} is not the real file with CLAUDE.md as the symlink to it.",
+                    fix="Move the rules into AGENTS.md, then run: ln -s AGENTS.md CLAUDE.md",
                 )
             )
         else:
@@ -277,7 +288,7 @@ def check_project_rule_pairs(dirs: list[str]) -> list[Finding]:
                     check="project_rule_pairs",
                     status="PASS",
                     path=str(d),
-                    message=f"CLAUDE.md and AGENTS.md are linked ({d.name}).",
+                    message=f"AGENTS.md is the rule file and CLAUDE.md links to it ({d.name}).",
                 )
             )
     return findings
