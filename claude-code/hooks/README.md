@@ -16,3 +16,4 @@ Conventions for a hook in this folder:
 | Hook | Events | Purpose |
 |---|---|---|
 | [idle-guard](idle-guard/README.md) | `Stop`, `UserPromptSubmit`, `SessionStart` | Warn before an expensive uncached re-read after an idle hour. |
+| [agent-guard](agent-guard/README.md) | `PreToolUse` | Block AI attribution, destructive git or merge-bypass commands, and disallowed model or effort parameters. |
