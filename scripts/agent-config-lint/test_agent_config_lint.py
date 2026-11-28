@@ -95,6 +95,13 @@ class AgentConfigLintTests(unittest.TestCase):
         default_rules = rules_dir / "default.rules"
         default_rules.write_text('prefix_rule(pattern=["ps"], decision="allow")\n', encoding="utf-8")
 
+        sched_dir = claude_dir / "scheduled-tasks"
+        (sched_dir / "daily-check").mkdir(parents=True, exist_ok=True)
+        (sched_dir / "daily-check" / "SKILL.md").write_text(
+            "---\nname: daily-check\nmodel: claude-haiku-5-5\n---\n\nBody.\n",
+            encoding="utf-8",
+        )
+
         table = root / "rule-enforcers.md"
         table.write_text(
             "| Rule | Layer | Enforcer |\n|---|---|---|\n"
@@ -134,6 +141,11 @@ class AgentConfigLintTests(unittest.TestCase):
                 "required_pretool_hooks": ["agent_guard.py"],
             },
             "stale_hook_checks": [{"token": "coord-guard", "active_hook_substring": "coord-guard"}],
+            "scheduled_tasks": {
+                "dir": str(sched_dir),
+                "banned_models": ["fable", "sonnet"],
+                "require_explicit_model": True,
+            },
             "rule_enforcer_table": {"path": str(table)},
         }
 
@@ -196,6 +208,32 @@ class AgentConfigLintTests(unittest.TestCase):
             self.assertIn("codex_efforts", failed_checks)
             self.assertIn("codex_default_rules", failed_checks)
             self.assertIn("stale_hook_refs", failed_checks)
+
+    def test_catches_banned_or_missing_scheduled_task_model(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            policy = self._make_clean_env(root)
+            sched_dir = Path(policy["scheduled_tasks"]["dir"])
+
+            (sched_dir / "bad-fable").mkdir()
+            (sched_dir / "bad-fable" / "SKILL.md").write_text(
+                "---\nname: bad-fable\nmodel: claude-fable-5-5\n---\n",
+                encoding="utf-8",
+            )
+            (sched_dir / "bad-sonnet").mkdir()
+            (sched_dir / "bad-sonnet" / "SKILL.md").write_text(
+                "---\nname: bad-sonnet\nmodel: claude-sonnet-5-5\n---\n",
+                encoding="utf-8",
+            )
+            (sched_dir / "missing-model").mkdir()
+            (sched_dir / "missing-model" / "SKILL.md").write_text(
+                "---\nname: missing-model\n---\n",
+                encoding="utf-8",
+            )
+
+            findings = lint.run_all_checks(policy)
+            sched_fails = [f for f in findings if f.check == "scheduled_tasks" and f.status == "FAIL"]
+            self.assertEqual(len(sched_fails), 3, f"Expected 3 scheduled_tasks failures, got {sched_fails}")
 
 
 if __name__ == "__main__":

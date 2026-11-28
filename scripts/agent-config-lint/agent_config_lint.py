@@ -587,6 +587,88 @@ def check_stale_hooks(
     return findings
 
 
+def check_scheduled_tasks(cfg: dict[str, Any]) -> list[Finding]:
+    findings: list[Finding] = []
+    tasks_dir = expand(cfg["dir"])
+    if not tasks_dir.is_dir():
+        return [
+            Finding(
+                check="scheduled_tasks",
+                status="FAIL",
+                path=str(tasks_dir),
+                message=f"Scheduled tasks directory not found: {tasks_dir}",
+            )
+        ]
+
+    banned = [str(b).lower() for b in cfg.get("banned_models", ["fable", "sonnet"])]
+    require_model = bool(cfg.get("require_explicit_model", True))
+    skill_files = sorted(tasks_dir.glob("*/SKILL.md"))
+    if not skill_files:
+        return [
+            Finding(
+                check="scheduled_tasks",
+                status="PASS",
+                path=str(tasks_dir),
+                message="No scheduled task SKILL.md files found.",
+            )
+        ]
+
+    fm_re = re.compile(r"\A---\s*\n(.*?)\n---", re.DOTALL)
+    model_re = re.compile(r"^\s*model\s*:\s*([^\n#]+)", re.MULTILINE)
+
+    for sf in skill_files:
+        task_name = sf.parent.name
+        text = sf.read_text(encoding="utf-8")
+        fm = fm_re.match(text)
+        m = model_re.search(fm.group(1)) if fm else None
+        model_val = m.group(1).strip().strip('"').strip("'") if m else ""
+
+        if not model_val:
+            if require_model:
+                findings.append(
+                    Finding(
+                        check="scheduled_tasks",
+                        status="FAIL",
+                        path=str(sf),
+                        message=f"Scheduled task '{task_name}' has no explicit `model:` in frontmatter.",
+                        fix="Pin `model:` to the latest Haiku or Opus in frontmatter.",
+                    )
+                )
+            else:
+                findings.append(
+                    Finding(
+                        check="scheduled_tasks",
+                        status="PASS",
+                        path=str(sf),
+                        message=f"Scheduled task '{task_name}' has no disallowed model.",
+                    )
+                )
+            continue
+
+        hit = next((b for b in banned if b in model_val.lower()), None)
+        if hit:
+            findings.append(
+                Finding(
+                    check="scheduled_tasks",
+                    status="FAIL",
+                    path=str(sf),
+                    message=f"Scheduled task '{task_name}' uses disallowed model '{model_val}' (matches '{hit}').",
+                    fix="Change `model:` in frontmatter to the latest Haiku or Opus.",
+                )
+            )
+        else:
+            findings.append(
+                Finding(
+                    check="scheduled_tasks",
+                    status="PASS",
+                    path=str(sf),
+                    message=f"Scheduled task '{task_name}' pins allowed model '{model_val}'.",
+                )
+            )
+
+    return findings
+
+
 def check_rule_enforcer_table(cfg: dict[str, Any]) -> list[Finding]:
     path = expand(cfg["path"])
     if not path.is_file():
@@ -665,6 +747,8 @@ def run_all_checks(
         active_hooks.extend(x_hooks)
     if "stale_hook_checks" in policy:
         findings.extend(check_stale_hooks(policy["stale_hook_checks"], project_dirs, active_hooks))
+    if "scheduled_tasks" in policy:
+        findings.extend(check_scheduled_tasks(policy["scheduled_tasks"]))
     if "rule_enforcer_table" in policy:
         findings.extend(check_rule_enforcer_table(policy["rule_enforcer_table"]))
     return findings

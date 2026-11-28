@@ -12,6 +12,7 @@ A standalone Python linter that validates local AI coding agent configs, rule bu
 - **Claude settings alignment**: checks empty attribution, disabled plugins, absent banned `modelSettings` keys, and registered `PreToolUse` hooks.
 - **Codex config alignment**: checks `service_tier`, reasoning efforts, second-tier subagent model parity, disabled plugins, `features.hooks`, `hooks.json`, and duplicate lines in `default.rules`.
 - **Stale hook references**: warns when project rule files still treat an inactive hook as active.
+- **Scheduled task models**: checks `model:` in each scheduled task's `SKILL.md` frontmatter against banned models (for example, `fable` or `sonnet`) and flags missing pins.
 - **Rule-to-Enforcer table**: verifies that the table exists and that every referenced local script path resolves on disk.
 
 ## Why
