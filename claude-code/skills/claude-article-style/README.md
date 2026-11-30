@@ -23,8 +23,8 @@ ln -s "$PWD/claude-code/skills/claude-article-style" ~/.claude/skills/claude-art
 
 ## Limits
 
-- This is not an Anthropic project. The values describe the public pages as observed. Anthropic has not published
-  or reviewed them.
+- This is not an Anthropic project, and Anthropic has not reviewed it. The values describe the public pages as
+  observed.
 - This repository ships no font files. Anthropic Serif, Anthropic Sans, and Anthropic Mono are proprietary. Without
   them, pages use the open-source substitutes.
 - `tokens.css` loads the substitutes from `fonts.googleapis.com`, so a page that uses it makes a network request.
