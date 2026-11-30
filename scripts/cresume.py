@@ -1,31 +1,43 @@
 #!/usr/bin/env python3
-"""Continue a Claude Code session (also one from the Claude desktop app) here.
+"""Continue a Claude Code, Codex, or Antigravity CLI session here.
 
 Usage:
-  cresume [TITLE | SESSION_ID] [--print] [claude options...]
+  cresume [--agent claude|codex|agy|auto] [TITLE | SESSION_ID] [--print] [cli options...]
 
-TITLE is the session title in the desktop app sidebar, or a part of it.
-SESSION_ID is a Claude Code session ID (a UUID).
-With no TITLE or ID, cresume uses $CLAUDE_CODE_SESSION_ID (the session that runs it).
---print   Print the command for the session. Do not run it.
-Other options (for example --fork-session) go to `claude`.
-
-When the app is busy with the session, cresume waits until it is idle,
-then runs `claude --resume` in the session's folder.
+TITLE is the session title (partial match, case-insensitive).
+SESSION_ID is a Claude, Codex, or Antigravity session UUID.
+With no TITLE or ID, cresume detects the current harness from:
+  $CLAUDE_CODE_SESSION_ID, $CODEX_THREAD_ID / $CODEX_SESSION_ID,
+  or $ANTIGRAVITY_CONVERSATION_ID.
+--agent   Limit lookup to one harness (claude, codex, agy, or auto; default: auto).
+--print   Print the resume command without running it.
+Other options go to the underlying CLI (claude, codex resume, or agy).
 """
+from datetime import datetime
 import glob
 import json
 import os
 import re
 import shlex
+import sqlite3
 import sys
 import time
 from typing import NoReturn
+from urllib.parse import unquote, urlparse
 
-PROJECTS = os.path.expanduser("~/.claude/projects")
-REGISTRY = os.path.expanduser("~/.claude/sessions")
-APP_STORE = os.path.expanduser("~/Library/Application Support/Claude/claude-code-sessions")
-UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+CLAUDE_PROJECTS = os.path.expanduser("~/.claude/projects")
+CLAUDE_REGISTRY = os.path.expanduser("~/.claude/sessions")
+CLAUDE_APP_STORE = os.path.expanduser("~/Library/Application Support/Claude/claude-code-sessions")
+
+CODEX_HOME = os.path.expanduser(os.environ.get("CODEX_HOME") or "~/.codex")
+CODEX_SESSIONS = os.path.join(CODEX_HOME, "sessions")
+CODEX_INDEX = os.path.join(CODEX_HOME, "session_index.jsonl")
+
+GEMINI_DEFAULT = os.path.expanduser("~/.gemini")
+AGY_CLI_DB = os.path.join(GEMINI_DEFAULT, "antigravity-cli", "conversation_summaries.db")
+AGY_APP_DB = os.path.join(GEMINI_DEFAULT, "antigravity", "conversation_summaries.db")
+
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 CWD_FIELD = re.compile(r'"cwd":"((?:[^"\\]|\\.)*)"')
 
 
@@ -34,28 +46,50 @@ def die(msg: str, code: int = 1) -> NoReturn:
     sys.exit(code)
 
 
-def encode(path):
+def parse_iso_ts(value) -> float:
+    if isinstance(value, (int, float)):
+        return float(value) / 1000.0 if value > 1e12 else float(value)
+    if not value or not isinstance(value, str):
+        return 0.0
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def first_line(text) -> str:
+    if not text:
+        return ""
+    lines = str(text).splitlines()
+    return lines[0].strip() if lines else ""
+
+
+def encode_claude_cwd(path: str) -> str:
     """Folder name that Claude Code uses under ~/.claude/projects for path."""
     return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
-def app_sessions():
-    """Desktop app sessions: title, CLI session ID, folders, last activity."""
-    for path in glob.glob(os.path.join(APP_STORE, "*", "*", "local_*.json")):
+# --- Claude ---
+
+def claude_app_sessions():
+    for path in glob.glob(os.path.join(CLAUDE_APP_STORE, "*", "*", "local_*.json")):
         try:
             with open(path, encoding="utf-8") as f:
                 d = json.load(f)
         except (OSError, ValueError):
             continue
         if d.get("cliSessionId"):
-            yield {"id": d["cliSessionId"], "title": d.get("title") or "",
-                   "cwds": [c for c in (d.get("cwd"), d.get("originCwd")) if c],
-                   "archived": bool(d.get("isArchived")),
-                   "time": (d.get("lastActivityAt") or 0) / 1000}
+            yield {
+                "agent": "claude",
+                "id": d["cliSessionId"],
+                "title": d.get("title") or "",
+                "cwds": [c for c in (d.get("cwd"), d.get("originCwd")) if c],
+                "archived": bool(d.get("isArchived")),
+                "time": (d.get("lastActivityAt") or 0) / 1000.0,
+            }
 
 
-def transcript_cwds(path):
-    """Folders recorded in a transcript, for a session the app does not know."""
+def claude_transcript_cwds(path: str):
     cwds = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -64,25 +98,15 @@ def transcript_cwds(path):
                 cwd = json.loads('"' + m.group(1) + '"')
                 if cwd not in cwds:
                     cwds.append(cwd)
-                if encode(cwd) == os.path.basename(os.path.dirname(path)):
+                if encode_claude_cwd(cwd) == os.path.basename(os.path.dirname(path)):
                     break
     return cwds
 
 
-def find(query):
-    if UUID.match(query):
-        found = [s for s in app_sessions() if s["id"] == query]
-        return found or [{"id": query, "title": "", "cwds": [], "archived": False, "time": 0}]
-    q = query.casefold()
-    found = [s for s in app_sessions() if q in s["title"].casefold()]
-    return [s for s in found if s["title"].casefold() == q] or found
-
-
-def app_status(session_id):
-    """Status of a live process that has the session open, or None."""
-    for path in glob.glob(os.path.join(REGISTRY, "*.json")):
+def claude_status(session_id: str):
+    for path in glob.glob(os.path.join(CLAUDE_REGISTRY, "*.json")):
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 d = json.load(f)
             if d.get("sessionId") != session_id:
                 continue
@@ -93,54 +117,392 @@ def app_status(session_id):
     return None
 
 
-def main(argv):
-    show = "--print" in argv
-    rest = [a for a in argv if a != "--print"]
-    if rest and rest[0] in ("-h", "--help"):
-        print((__doc__ or "").strip())
-        return
-    query = rest.pop(0) if rest and not rest[0].startswith("-") else os.environ.get("CLAUDE_CODE_SESSION_ID")
-    if not query:
-        die('give a session title or ID, for example: cresume "Context bloat"')
+def find_claude(query: str):
+    sessions = list(claude_app_sessions())
+    if UUID.match(query):
+        q = query.lower()
+        found = [s for s in sessions if s["id"].lower() == q]
+        if found:
+            return found
+        if glob.glob(os.path.join(CLAUDE_PROJECTS, "*", query + ".jsonl")):
+            return [{"agent": "claude", "id": query, "title": "", "cwds": [], "archived": False, "time": 0.0}]
+        return []
+    q = query.casefold()
+    found = [s for s in sessions if q in s["title"].casefold()]
+    return [s for s in found if s["title"].casefold() == q] or found
 
-    matches = find(query)
-    if not matches:
-        die(f'no session in the Claude app has a title that contains "{query}"')
-    if len(matches) > 1:
-        matches.sort(key=lambda s: s["time"], reverse=True)
-        rows = [f'  {time.strftime("%m-%d %H:%M", time.localtime(s["time"]))}  {s["id"]}  {s["title"]}'
-                + ("  (archived)" if s["archived"] else "") for s in matches[:15]]
-        die("more than one session matches. Run cresume again with one ID:\n" + "\n".join(rows), 2)
 
-    s = matches[0]
+def resolve_claude(s, rest):
     name = s["title"] or s["id"]
-    transcripts = glob.glob(os.path.join(PROJECTS, "*", s["id"] + ".jsonl"))
+    transcripts = glob.glob(os.path.join(CLAUDE_PROJECTS, "*", s["id"] + ".jsonl"))
     if not transcripts:
-        die(f'no transcript for "{name}" ({s["id"]})')
-    # `claude --resume` looks for the transcript under the folder it starts in.
+        die(f'no Claude transcript for "{name}" ({s["id"]})')
     folder = os.path.basename(os.path.dirname(transcripts[0]))
-    cwds = s["cwds"] or transcript_cwds(transcripts[0])
-    cwd = next((c for c in cwds if encode(c) == folder), cwds[0] if cwds else None)
+    cwds = s["cwds"] or claude_transcript_cwds(transcripts[0])
+    cwd = next((c for c in cwds if encode_claude_cwd(c) == folder), cwds[0] if cwds else None)
     if not cwd or not os.path.isdir(cwd):
         die(f'the folder of "{name}" does not exist any more: {cwd}')
-
     cmd = ["claude", "--resume", s["id"], *rest]
+    return name, cwd, cmd
+
+
+# --- Codex ---
+
+def codex_state_dbs():
+    dbs = glob.glob(os.path.join(CODEX_HOME, "state_*.sqlite"))
+    dbs.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+    return dbs
+
+
+def codex_index_names():
+    names = {}
+    if not os.path.isfile(CODEX_INDEX):
+        return names
+    try:
+        with open(CODEX_INDEX, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                sid = d.get("id")
+                if sid:
+                    names[sid] = (d.get("thread_name") or "", parse_iso_ts(d.get("updated_at")))
+    except OSError:
+        pass
+    return names
+
+
+def codex_sessions():
+    by_id = {}
+    index_names = codex_index_names()
+    for db in codex_state_dbs():
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            rows = con.execute(
+                "SELECT id, COALESCE(NULLIF(name, ''), title), cwd, rollout_path, updated_at, archived "
+                "FROM threads"
+            ).fetchall()
+            con.close()
+        except sqlite3.Error:
+            continue
+        for sid, title, cwd, rollout_path, updated_at, archived in rows:
+            idx_title, idx_ts = index_names.get(sid, ("", 0.0))
+            alt = first_line(title)
+            best_title = idx_title or alt
+            by_id[sid] = {
+                "agent": "codex",
+                "id": sid,
+                "title": best_title,
+                "alt_title": alt,
+                "cwds": [cwd] if cwd else [],
+                "rollout": rollout_path or "",
+                "archived": bool(archived),
+                "time": max(parse_iso_ts(updated_at), idx_ts),
+            }
+        break
+    for sid, (idx_title, idx_ts) in index_names.items():
+        if sid not in by_id:
+            by_id[sid] = {
+                "agent": "codex",
+                "id": sid,
+                "title": idx_title,
+                "alt_title": "",
+                "cwds": [],
+                "rollout": "",
+                "archived": False,
+                "time": idx_ts,
+            }
+    return list(by_id.values())
+
+
+def codex_rollout_for(sid: str):
+    matches = glob.glob(os.path.join(CODEX_SESSIONS, "*", "*", "*", f"rollout-*{sid}.jsonl"))
+    return matches[0] if matches else None
+
+
+def codex_rollout_cwd(path: str):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            first = f.readline()
+        d = json.loads(first)
+        return (d.get("payload") or {}).get("cwd")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def find_codex(query: str):
+    sessions = codex_sessions()
+    if UUID.match(query):
+        q = query.lower()
+        found = [s for s in sessions if s["id"].lower() == q]
+        if found:
+            return found
+        rollout = codex_rollout_for(query)
+        if rollout:
+            cwd = codex_rollout_cwd(rollout)
+            return [{
+                "agent": "codex",
+                "id": query,
+                "title": "",
+                "alt_title": "",
+                "cwds": [cwd] if cwd else [],
+                "rollout": rollout,
+                "archived": False,
+                "time": os.path.getmtime(rollout),
+            }]
+        return []
+    q = query.casefold()
+    found = [
+        s for s in sessions
+        if q in s["title"].casefold() or q in s.get("alt_title", "").casefold()
+    ]
+    exact = [
+        s for s in found
+        if s["title"].casefold() == q or s.get("alt_title", "").casefold() == q
+    ]
+    return exact or found
+
+
+def has_service_tier_override(args) -> bool:
+    for i, a in enumerate(args):
+        if "service_tier" in a:
+            return True
+        if a in ("-c", "--config") and i + 1 < len(args) and "service_tier" in args[i + 1]:
+            return True
+    return False
+
+
+def resolve_codex(s, rest):
+    name = s["title"] or s["id"]
+    rollout = s.get("rollout") or codex_rollout_for(s["id"])
+    cwd = s["cwds"][0] if s["cwds"] else (codex_rollout_cwd(rollout) if rollout else None)
+    if not cwd or not os.path.isdir(cwd):
+        die(f'the folder of Codex session "{name}" does not exist any more: {cwd}')
+    extra = list(rest)
+    if not has_service_tier_override(extra):
+        extra = ["-c", 'service_tier="default"', *extra]
+    cmd = ["codex", "resume", *extra, s["id"]]
+    return name, cwd, cmd
+
+
+# --- Antigravity ---
+
+def parse_workspace_uris(raw: str):
+    if not raw:
+        return []
+    try:
+        uris = json.loads(raw)
+    except ValueError:
+        return []
+    cwds = []
+    for u in uris:
+        if isinstance(u, str) and u.startswith("file://"):
+            p = unquote(urlparse(u).path)
+            if p and p not in cwds:
+                cwds.append(p)
+    return cwds
+
+
+def read_agy_db(db_path: str, resumable: bool):
+    if not db_path or not os.path.isfile(db_path):
+        return []
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        rows = con.execute(
+            "SELECT conversation_id, title, preview, workspace_uris, last_modified_time, status, app_data_dir "
+            "FROM conversation_summaries"
+        ).fetchall()
+        con.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for cid, title, preview, uris, mtime, status, app_data_dir in rows:
+        out.append({
+            "agent": "agy",
+            "id": cid,
+            "title": first_line(title or preview),
+            "cwds": parse_workspace_uris(uris),
+            "archived": False,
+            "time": parse_iso_ts(mtime),
+            "status": status or "",
+            "app_data_dir": app_data_dir or "",
+            "db_path": db_path,
+            "resumable": resumable,
+        })
+    return out
+
+
+def agy_extra_non_cli_dbs():
+    dbs = [AGY_APP_DB]
+    env_dir = os.environ.get("ANTIGRAVITY_APP_DATA_DIR")
+    if env_dir:
+        cand = os.path.join(env_dir, "conversation_summaries.db")
+        if os.path.abspath(cand) != os.path.abspath(AGY_CLI_DB) and cand not in dbs:
+            dbs.insert(0, cand)
+    for p in glob.glob(os.path.expanduser("~/.t3/userdata/providers/antigravity/*/antigravity-acp/conversation_summaries.db")):
+        if p not in dbs:
+            dbs.append(p)
+    return dbs
+
+
+def agy_status(db_path: str, cid: str):
+    if not db_path or not os.path.isfile(db_path):
+        return None
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        row = con.execute(
+            "SELECT status FROM conversation_summaries WHERE conversation_id = ?", (cid,)
+        ).fetchone()
+        con.close()
+        return row[0] if row else None
+    except sqlite3.Error:
+        return None
+
+
+def find_agy(query: str, include_non_cli: bool = False):
+    sessions = read_agy_db(AGY_CLI_DB, resumable=True)
+    if include_non_cli:
+        for db in agy_extra_non_cli_dbs():
+            sessions.extend(read_agy_db(db, resumable=False))
+    if UUID.match(query):
+        q = query.lower()
+        return [s for s in sessions if s["id"].lower() == q]
+    q = query.casefold()
+    found = [s for s in sessions if q in s["title"].casefold()]
+    return [s for s in found if s["title"].casefold() == q] or found
+
+
+def resolve_agy(s, rest):
+    name = s["title"] or s["id"]
+    if not s.get("resumable", True):
+        store = s.get("app_data_dir") or os.path.basename(os.path.dirname(s.get("db_path", "")))
+        die(
+            f'Antigravity session "{name}" ({s["id"]}) lives in "{store}", not "antigravity-cli". '
+            'Interactive `agy --resume` only reads ~/.gemini/antigravity-cli and cannot attach directly '
+            f'to {store} sessions.'
+        )
+    cwd = next((c for c in s["cwds"] if os.path.isdir(c)), None)
+    if not cwd:
+        cwd = os.path.expanduser("~")
+    cmd = ["agy", "--resume", s["id"], *rest]
+    return name, cwd, cmd
+
+
+# --- Main ---
+
+def detect_current():
+    if os.environ.get("CLAUDE_CODE_SESSION_ID"):
+        return "claude", os.environ["CLAUDE_CODE_SESSION_ID"]
+    if os.environ.get("CODEX_THREAD_ID"):
+        return "codex", os.environ["CODEX_THREAD_ID"]
+    if os.environ.get("CODEX_SESSION_ID"):
+        return "codex", os.environ["CODEX_SESSION_ID"]
+    if os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
+        return "agy", os.environ["ANTIGRAVITY_CONVERSATION_ID"]
+    return None, None
+
+
+def parse_args(argv):
+    show = False
+    agent = "auto"
+    rest = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--print":
+            show = True
+            i += 1
+        elif a == "--agent" and i + 1 < len(argv):
+            agent = argv[i + 1].lower()
+            i += 2
+        elif a.startswith("--agent="):
+            agent = a.split("=", 1)[1].lower()
+            i += 1
+        else:
+            rest.append(a)
+            i += 1
+    if agent == "antigravity":
+        agent = "agy"
+    if agent not in ("auto", "claude", "codex", "agy"):
+        die(f'unknown --agent "{agent}" (expected claude, codex, agy, or auto)')
+    return agent, show, rest
+
+
+def main(argv):
+    if argv and argv[0] in ("-h", "--help"):
+        print((__doc__ or "").strip())
+        return
+
+    agent, show, rest = parse_args(argv)
+    query = rest.pop(0) if rest and not rest[0].startswith("-") else None
+    if not query:
+        detected_agent, query = detect_current()
+        if not query:
+            die('give a session title or ID, for example: cresume "Context bloat"')
+        if agent == "auto":
+            agent = detected_agent
+
+    if agent == "claude":
+        matches = find_claude(query)
+    elif agent == "codex":
+        matches = find_codex(query)
+    elif agent == "agy":
+        matches = find_agy(query, include_non_cli=True)
+    else:
+        matches = find_claude(query) + find_codex(query) + find_agy(query, include_non_cli=False)
+        if not matches:
+            matches = find_agy(query, include_non_cli=True)
+
+    if not matches:
+        scope = "any supported harness (claude, codex, agy)" if agent == "auto" else agent
+        die(f'no session in {scope} matches "{query}"')
+
+    if len(matches) > 1:
+        matches.sort(key=lambda s: s["time"], reverse=True)
+        rows = [
+            f'  {time.strftime("%m-%d %H:%M", time.localtime(s["time"]))}  [{s["agent"]}]  {s["id"]}  {s["title"]}'
+            + ("  (archived)" if s["archived"] else "")
+            for s in matches[:15]
+        ]
+        die("more than one session matches. Run cresume again with --agent and one ID:\n" + "\n".join(rows), 2)
+
+    s = matches[0]
+    if s["agent"] == "claude":
+        name, cwd, cmd = resolve_claude(s, rest)
+    elif s["agent"] == "codex":
+        name, cwd, cmd = resolve_codex(s, rest)
+    else:
+        name, cwd, cmd = resolve_agy(s, rest)
+
     if show:
         print(f"cd {shlex.quote(cwd)} && {shlex.join(cmd)}")
         return
 
-    status = app_status(s["id"])
-    if status not in (None, "idle") and "--fork-session" not in rest:
-        print(f'"{name}" is busy in another window. Waiting until it stops (Ctrl-C cancels)...', file=sys.stderr)
-        while status not in (None, "idle"):
-            time.sleep(1)
-            status = app_status(s["id"])
-    if status:
-        print(f'Note: "{name}" is still open in another window. Do not type in both places at the same time.',
-              file=sys.stderr)
-    print(f'Continuing "{name}" in {cwd}', file=sys.stderr)
+    if s["agent"] == "claude":
+        status = claude_status(s["id"])
+        if status not in (None, "idle") and "--fork-session" not in rest:
+            print(f'"{name}" is busy in another window. Waiting until it stops (Ctrl-C cancels)...', file=sys.stderr)
+            while status not in (None, "idle"):
+                time.sleep(1)
+                status = claude_status(s["id"])
+        if status:
+            print(f'Note: "{name}" is still open in another window. Do not type in both places at the same time.',
+                  file=sys.stderr)
+    elif s["agent"] == "agy":
+        status = agy_status(s["db_path"], s["id"])
+        if status == "CASCADE_RUN_STATUS_RUNNING":
+            print(f'"{name}" is running in another window. Waiting until it stops (Ctrl-C cancels)...', file=sys.stderr)
+            while status == "CASCADE_RUN_STATUS_RUNNING":
+                time.sleep(1)
+                status = agy_status(s["db_path"], s["id"])
+
+    print(f'Continuing [{s["agent"]}] "{name}" in {cwd}', file=sys.stderr)
     os.chdir(cwd)
-    os.execvp("claude", cmd)
+    os.execvp(cmd[0], cmd)
 
 
 if __name__ == "__main__":
