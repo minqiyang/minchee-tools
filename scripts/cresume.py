@@ -104,17 +104,18 @@ def claude_transcript_cwds(path: str):
 
 
 def claude_status(session_id: str):
+    statuses = []
     for path in glob.glob(os.path.join(CLAUDE_REGISTRY, "*.json")):
         try:
             with open(path, encoding="utf-8") as f:
                 d = json.load(f)
-            if d.get("sessionId") != session_id:
+            if str(d.get("sessionId") or "").lower() != session_id.lower():
                 continue
             os.kill(d["pid"], 0)
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        return d.get("status") or "idle"
-    return None
+        statuses.append(d.get("status") or "idle")
+    return next((st for st in statuses if st != "idle"), "idle" if statuses else None)
 
 
 def find_claude(query: str):
@@ -124,8 +125,8 @@ def find_claude(query: str):
         found = [s for s in sessions if s["id"].lower() == q]
         if found:
             return found
-        if glob.glob(os.path.join(CLAUDE_PROJECTS, "*", query + ".jsonl")):
-            return [{"agent": "claude", "id": query, "title": "", "cwds": [], "archived": False, "time": 0.0}]
+        if glob.glob(os.path.join(CLAUDE_PROJECTS, "*", q + ".jsonl")):
+            return [{"agent": "claude", "id": q, "title": "", "cwds": [], "archived": False, "time": 0.0}]
         return []
     q = query.casefold()
     found = [s for s in sessions if q in s["title"].casefold()]
@@ -134,9 +135,10 @@ def find_claude(query: str):
 
 def resolve_claude(s, rest):
     name = s["title"] or s["id"]
-    transcripts = glob.glob(os.path.join(CLAUDE_PROJECTS, "*", s["id"] + ".jsonl"))
+    transcripts = [t for t in glob.glob(os.path.join(CLAUDE_PROJECTS, "*", s["id"] + ".jsonl")) if os.path.isfile(t)]
     if not transcripts:
         die(f'no Claude transcript for "{name}" ({s["id"]})')
+    transcripts.sort(key=os.path.getmtime, reverse=True)
     folder = os.path.basename(os.path.dirname(transcripts[0]))
     cwds = s["cwds"] or claude_transcript_cwds(transcripts[0])
     cwd = next((c for c in cwds if encode_claude_cwd(c) == folder), cwds[0] if cwds else None)
@@ -282,10 +284,8 @@ def resolve_codex(s, rest):
     cwd = s["cwds"][0] if s["cwds"] else (codex_rollout_cwd(rollout) if rollout else None)
     if not cwd or not os.path.isdir(cwd):
         die(f'the folder of Codex session "{name}" does not exist any more: {cwd}')
-    extra = list(rest)
-    if not has_service_tier_override(extra):
-        extra = ["-c", 'service_tier="default"', *extra]
-    cmd = ["codex", "resume", *extra, s["id"]]
+    tier = [] if has_service_tier_override(rest) else ["-c", 'service_tier="default"']
+    cmd = ["codex", "resume", *tier, s["id"], *rest]
     return name, cwd, cmd
 
 
@@ -298,10 +298,15 @@ def parse_workspace_uris(raw: str):
         uris = json.loads(raw)
     except ValueError:
         return []
+    if not isinstance(uris, list):
+        return []
     cwds = []
     for u in uris:
         if isinstance(u, str) and u.startswith("file://"):
-            p = unquote(urlparse(u).path)
+            try:
+                p = unquote(urlparse(u).path)
+            except ValueError:
+                continue
             if p and p not in cwds:
                 cwds.append(p)
     return cwds
@@ -341,7 +346,7 @@ def agy_extra_non_cli_dbs():
     env_dir = os.environ.get("ANTIGRAVITY_APP_DATA_DIR")
     if env_dir:
         cand = os.path.join(env_dir, "conversation_summaries.db")
-        if os.path.abspath(cand) != os.path.abspath(AGY_CLI_DB) and cand not in dbs:
+        if os.path.realpath(cand) not in (os.path.realpath(AGY_CLI_DB), os.path.realpath(AGY_APP_DB)):
             dbs.insert(0, cand)
     for p in glob.glob(os.path.expanduser("~/.t3/userdata/providers/antigravity/*/antigravity-acp/conversation_summaries.db")):
         if p not in dbs:
@@ -366,8 +371,13 @@ def agy_status(db_path: str, cid: str):
 def find_agy(query: str, include_non_cli: bool = False):
     sessions = read_agy_db(AGY_CLI_DB, resumable=True)
     if include_non_cli:
+        seen = {s["id"] for s in sessions}
         for db in agy_extra_non_cli_dbs():
-            sessions.extend(read_agy_db(db, resumable=False))
+            for s in read_agy_db(db, resumable=False):
+                # CLI rows come first, so a duplicate keeps the resumable one.
+                if s["id"] not in seen:
+                    seen.add(s["id"])
+                    sessions.append(s)
     if UUID.match(query):
         q = query.lower()
         return [s for s in sessions if s["id"].lower() == q]
@@ -385,8 +395,13 @@ def resolve_agy(s, rest):
             'Interactive `agy --resume` only reads ~/.gemini/antigravity-cli and cannot attach directly '
             f'to {store} sessions.'
         )
-    cwd = next((c for c in s["cwds"] if os.path.isdir(c)), None)
-    if not cwd:
+    if s["cwds"]:
+        cwd = next((c for c in s["cwds"] if os.path.isdir(c)), None)
+        if not cwd and any(os.path.exists(c) for c in s["cwds"]):
+            cwd = os.path.expanduser("~")
+        if not cwd:
+            die(f'the folder of Antigravity session "{name}" does not exist any more: {", ".join(s["cwds"])}')
+    else:
         cwd = os.path.expanduser("~")
     cmd = ["agy", "--resume", s["id"], *rest]
     return name, cwd, cmd
@@ -394,15 +409,11 @@ def resolve_agy(s, rest):
 
 # --- Main ---
 
-def detect_current():
-    if os.environ.get("CLAUDE_CODE_SESSION_ID"):
-        return "claude", os.environ["CLAUDE_CODE_SESSION_ID"]
-    if os.environ.get("CODEX_THREAD_ID"):
-        return "codex", os.environ["CODEX_THREAD_ID"]
-    if os.environ.get("CODEX_SESSION_ID"):
-        return "codex", os.environ["CODEX_SESSION_ID"]
-    if os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
-        return "agy", os.environ["ANTIGRAVITY_CONVERSATION_ID"]
+def detect_current(agent: str = "auto"):
+    for name, var in (("claude", "CLAUDE_CODE_SESSION_ID"), ("codex", "CODEX_THREAD_ID"),
+                      ("codex", "CODEX_SESSION_ID"), ("agy", "ANTIGRAVITY_CONVERSATION_ID")):
+        if agent in ("auto", name) and os.environ.get(var):
+            return name, os.environ[var]
     return None, None
 
 
@@ -416,7 +427,9 @@ def parse_args(argv):
         if a == "--print":
             show = True
             i += 1
-        elif a == "--agent" and i + 1 < len(argv):
+        elif a == "--agent":
+            if i + 1 >= len(argv):
+                die("--agent needs a value (claude, codex, agy, or auto)")
             agent = argv[i + 1].lower()
             i += 2
         elif a.startswith("--agent="):
@@ -440,7 +453,7 @@ def main(argv):
     agent, show, rest = parse_args(argv)
     query = rest.pop(0) if rest and not rest[0].startswith("-") else None
     if not query:
-        detected_agent, query = detect_current()
+        detected_agent, query = detect_current(agent)
         if not query:
             die('give a session title or ID, for example: cresume "Context bloat"')
         if agent == "auto":
@@ -501,8 +514,11 @@ def main(argv):
                 status = agy_status(s["db_path"], s["id"])
 
     print(f'Continuing [{s["agent"]}] "{name}" in {cwd}', file=sys.stderr)
-    os.chdir(cwd)
-    os.execvp(cmd[0], cmd)
+    try:
+        os.chdir(cwd)
+        os.execvp(cmd[0], cmd)
+    except OSError as e:
+        die(f"cannot run {cmd[0]}: {e}")
 
 
 if __name__ == "__main__":
