@@ -9,6 +9,8 @@ Small tools and working rules for running AI coding agents, mainly Claude Code, 
 | [idle-guard](claude-code/hooks/idle-guard/README.md) | Claude Code hook | Blocks the first message after an idle hour at zero token cost, so you can `/clear` before a full uncached re-read. |
 | [agent-guard](claude-code/hooks/agent-guard/README.md) | Claude Code / Codex / Antigravity hook | Blocks AI attribution, destructive git or bypass commands, and disallowed model or effort flags in `PreToolUse`. |
 | [checkpoint-rule](claude-code/rules/checkpoint-rule/README.md) | Claude Code rule | Keeps an agent's resume state on disk at every pause, so `/clear` loses nothing. |
+| [claude-article-style](claude-code/skills/claude-article-style/README.md) | Claude Code skill | Styles HTML reports and long-form pages after the editorial pages on `claude.com` and `anthropic.com`, with a drop-in stylesheet. |
+| [report-writing](claude-code/skills/report-writing/README.md) | Claude Code skill | Sets rules for English reports, analyses, and summaries of findings saved as files. |
 | [agent-config-lint](scripts/agent-config-lint/README.md) | Script | Validates global `AGENTS.md` budgets, skill and project rule symlinks, hook registration, and config alignment. |
 
 ## Layout
