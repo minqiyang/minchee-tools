@@ -17,8 +17,10 @@ To resume a session in a terminal, you need two things: the session ID and the f
 
 ## Install
 
+From the root of this repository, link the skill folder and the `cresume` command:
+
 ```sh
-git clone https://github.com/minqiyang/open-in-rex ~/.claude/skills/open-in-rex
+ln -s "$PWD/claude-code/skills/open-in-rex" ~/.claude/skills/open-in-rex
 mkdir -p ~/.local/bin
 ln -s ~/.claude/skills/open-in-rex/scripts/cresume.py ~/.local/bin/cresume
 ```
@@ -121,7 +123,7 @@ The paths for Claude Code, the Claude desktop app, Antigravity, and T3 Code are 
 
 ## Test
 
-The tests in `scripts/test_cresume.py` use temporary folders in place of the session stores and replace `os.chdir` and `os.execvp`, so they never read your sessions or start a CLI. From the repository folder, run:
+The tests in `scripts/test_cresume.py` use temporary folders in place of the session stores and replace `os.chdir` and `os.execvp`, so they never read your sessions or start a CLI. From this folder, run:
 
 ```sh
 cd scripts && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_cresume.py
