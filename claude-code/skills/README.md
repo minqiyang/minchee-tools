@@ -11,4 +11,7 @@ Conventions for a skill in this folder:
   `ln -s "$PWD/claude-code/skills/<name>" ~/.claude/skills/<name>`.
 - No secrets, account identifiers, or personal paths; read them from the environment at run time.
 
-No skills yet.
+| Skill | Purpose |
+|---|---|
+| [claude-article-style](claude-article-style/README.md) | Style HTML reports and long-form pages after the editorial pages on `claude.com` and `anthropic.com`. |
+| [report-writing](report-writing/README.md) | Rules for English reports, analyses, and summaries of findings saved as files. |

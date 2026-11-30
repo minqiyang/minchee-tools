@@ -1,0 +1,521 @@
+/* Claude Article Design System — Reference Stylesheet
+   Modes:
+     default / [data-mode="article"]   -> claude.com/resources/articles (Serif 500 headings + Sans 400 body)
+     [data-mode="dev"]                 -> claude.dev/blog (Sans 500 H1 + Uppercase Mono H2 + Sans body)
+     [data-mode="research"]            -> anthropic.com/engineering (Sans 700 headings + Serif 400 body)
+   Font policy:
+     default                           -> Local installed AnthropicSerif / AnthropicSans / AnthropicMono first,
+                                          with seamless fallback to verified OFL Google Fonts
+     [data-fonts="ofl"]                -> Pure open-source Google Fonts (for public sites & shared repos)
+   Themes:
+     light (default) | dark via prefers-color-scheme or [data-theme="dark"]
+*/
+
+@import url("https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..600;1,400..600&family=JetBrains+Mono:ital,wght@0,400..600;1,400..600&family=Literata:ital,opsz,wght@0,7..72,400..600;1,7..72,400..600&display=swap");
+
+:root {
+  color-scheme: light;
+
+  /* ---- Warm stone neutral scale (official 20-step ramp) ---- */
+  --gray-000: #ffffff;
+  --gray-050: #faf9f5;
+  --gray-100: #f5f4ed;
+  --gray-150: #f0eee6;
+  --gray-200: #e8e6dc;
+  --gray-250: #dedcd1;
+  --gray-300: #d1cfc5;
+  --gray-350: #c2c0b6;
+  --gray-400: #b0aea5;
+  --gray-450: #9c9a92;
+  --gray-500: #87867f;
+  --gray-550: #73726c;
+  --gray-600: #5e5d59;
+  --gray-650: #4d4c48;
+  --gray-700: #3d3d3a;
+  --gray-750: #30302e;
+  --gray-800: #262624;
+  --gray-850: #1f1e1d;
+  --gray-900: #1a1918;
+  --gray-950: #141413;
+
+  /* ---- Earthy brand & editorial accents ---- */
+  --clay: #d97757;
+  --clay-dark: #c46849;
+  --clay-hover: #c6613f;
+  --oat: #e3dacc;
+  --manilla: #f5e3c7;
+  --peach: #ebc9b7;
+  --cactus: #bcd1ca;
+  --mineral: #629987;
+  --olive: #788c5d;
+  --sky: #6a9bcc;
+  --heather: #cbcadb;
+  --plum: #827dbd;
+  --fig: #c46686;
+  --coral: #ebcece;
+  --error: #bf4d43;
+
+  /* ---- Semantic surface & ink tokens (Light) ---- */
+  --page: var(--gray-050);
+  --surface: var(--gray-000);
+  --surface-subtle: var(--gray-100);
+  --soft: var(--gray-150);
+  --grid: var(--gray-200);
+  --border-subtle: var(--gray-250);
+  --axis: var(--gray-400);
+  --muted: var(--gray-600);
+  --ink2: var(--gray-750);
+  --ink: var(--gray-950);
+  --accent: var(--clay);
+  --focus: var(--clay-dark);
+  --border: rgba(20, 20, 19, 0.10);
+  --shadow: rgba(20, 20, 19, 0.10);
+
+  /* ---- Accessible 8-pigment chart palette (Light) ---- */
+  --chart-1: #31559a; /* indigo */
+  --chart-2: #cb5738; /* vermilion */
+  --chart-3: #007653; /* viridian */
+  --chart-4: #c99436; /* ochre */
+  --chart-5: #7e4c8d; /* plum */
+  --chart-6: #718c39; /* sap green */
+  --chart-7: #c3678d; /* rose madder */
+  --chart-8: #884117; /* burnt sienna */
+
+  /* ---- Default local-first font stack (local Variable Anthropic -> finalized OFL fallback) ---- */
+  --serif: "Anthropic Serif", "AnthropicSerif", "Literata", Georgia, "Times New Roman", "Noto Serif SC", "Songti SC", serif;
+  --sans: "Anthropic Sans", "AnthropicSans", "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", sans-serif;
+  --mono: "Anthropic Mono", "AnthropicMono", "JetBrains Mono", "JetBrainsMonoNL Nerd Font Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* ---- Fluid type scale (320px -> 1440px, 1120px span) ---- */
+  --display-1: clamp(42px, 42px + 30 * (100vw - 320px) / 1120, 72px);
+  --h1: clamp(34px, 34px + 18 * (100vw - 320px) / 1120, 52px);
+  --h2: clamp(28px, 28px + 8 * (100vw - 320px) / 1120, 36px);
+  --h3: clamp(20px, 20px + 5 * (100vw - 320px) / 1120, 25px);
+  --body-large: clamp(20px, 20px + 3 * (100vw - 320px) / 1120, 23px);
+  --body-1: clamp(19px, 19px + 1 * (100vw - 320px) / 1120, 20px);
+  --body-2: 17px;
+  --body-3: 15px;
+  --body-4: 12px;
+
+  /* ---- Line-height & geometry tokens ---- */
+  --lh-tighter: 1.1;
+  --lh-snug: 1.2;
+  --lh-normal: 1.3;
+  --lh-relaxed: 1.5;
+  --lh-loose: 1.6;
+  --lh-looser: 1.7;
+
+  --measure: 660px;
+  --figure-width: 760px;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+}
+
+/* ---- Pure OFL substitute mode (for public websites, shared reports, and course repos) ---- */
+:root[data-fonts="ofl"] {
+  --serif: "Literata", Georgia, "Times New Roman", "Noto Serif SC", "Songti SC", serif;
+  --sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", sans-serif;
+  --mono: "JetBrains Mono", "JetBrainsMonoNL Nerd Font Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* ---- Dark mode (auto or explicit data-theme="dark") ---- */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: var(--gray-950);
+    --surface: var(--gray-850);
+    --surface-subtle: var(--gray-900);
+    --soft: var(--gray-800);
+    --grid: var(--gray-750);
+    --border-subtle: var(--gray-750);
+    --axis: var(--gray-600);
+    --muted: var(--gray-500);
+    --ink2: var(--gray-400);
+    --ink: var(--gray-050);
+    --focus: var(--clay);
+    --border: rgba(250, 249, 245, 0.10);
+    --shadow: rgba(0, 0, 0, 0.50);
+    --chart-1: #5d85ce;
+    --chart-2: #d76547;
+    --chart-3: #008362;
+    --chart-4: #b88923;
+    --chart-5: #9d69ad;
+    --chart-6: #7c9845;
+    --chart-7: #cb7196;
+    --chart-8: #9d562b;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: var(--gray-950);
+  --surface: var(--gray-850);
+  --surface-subtle: var(--gray-900);
+  --soft: var(--gray-800);
+  --grid: var(--gray-750);
+  --border-subtle: var(--gray-750);
+  --axis: var(--gray-600);
+  --muted: var(--gray-500);
+  --ink2: var(--gray-400);
+  --ink: var(--gray-050);
+  --focus: var(--clay);
+  --border: rgba(250, 249, 245, 0.10);
+  --shadow: rgba(0, 0, 0, 0.50);
+  --chart-1: #5d85ce;
+  --chart-2: #d76547;
+  --chart-3: #008362;
+  --chart-4: #b88923;
+  --chart-5: #9d69ad;
+  --chart-6: #7c9845;
+  --chart-7: #cb7196;
+  --chart-8: #9d562b;
+}
+
+/* ---- Base reset & reading canvas ---- */
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 400 var(--body-1)/var(--lh-loose) var(--sans);
+  font-variant-numeric: lining-nums proportional-nums;
+  font-feature-settings: "liga" 1, "lnum" 1, "pnum" 1;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+main {
+  max-width: calc(var(--measure) + 32px);
+  margin: 0 auto;
+  padding: clamp(56px, 9vw, 112px) 16px 96px;
+}
+
+header { position: relative; }
+section { margin: 0 0 80px; }
+
+/* ---- Typography (Mode A: Claude Article default) ---- */
+.kicker {
+  font: 400 var(--body-3)/var(--lh-loose) var(--sans);
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+
+h1, h2, h3 {
+  font-family: var(--serif);
+  font-weight: 500;
+  color: var(--ink);
+  text-wrap: balance;
+  font-optical-sizing: auto;
+}
+
+/* Lock Literata optical size near 18 only in OFL substitute mode so display serifs stay sturdy */
+:root[data-fonts="ofl"] h1,
+:root[data-fonts="ofl"] h2,
+:root[data-fonts="ofl"] h3 {
+  font-variation-settings: "opsz" 18;
+}
+
+h1 {
+  font-size: var(--h1);
+  line-height: var(--lh-snug);
+  letter-spacing: -0.01em;
+  margin: 0 0 24px;
+}
+
+h2 {
+  font-size: var(--h2);
+  line-height: var(--lh-normal);
+  margin: 1.5em 0 0.5em;
+}
+
+h3 {
+  font-size: var(--h3);
+  line-height: var(--lh-snug);
+  margin: 1.5em 0 0.8em;
+}
+
+.dek {
+  font-size: var(--body-large);
+  line-height: var(--lh-relaxed);
+  color: var(--ink2);
+  margin: 0 0 48px;
+  text-wrap: pretty;
+}
+
+p {
+  margin: 0 0 1.4em;
+  text-wrap: pretty;
+}
+
+strong { font-weight: 600; color: var(--ink); }
+
+ul, ol {
+  padding-left: 1.25em;
+  margin: 0 0 1.4em;
+}
+
+li {
+  margin: 0 0 0.55em;
+  padding-left: 0.25ch;
+  text-wrap: pretty;
+}
+
+li::marker { color: var(--muted); }
+
+blockquote {
+  margin: 28px 0;
+  padding: 2px 0 2px 24px;
+  border-left: 2px solid var(--axis);
+  color: var(--ink2);
+}
+
+hr {
+  border: 0;
+  height: 1px;
+  background: var(--grid);
+  margin: 64px 0;
+}
+
+/* ---- Links & focus ---- */
+a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--axis);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.2s ease;
+}
+a:hover { text-decoration-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ---- Inline code & terminal blocks ---- */
+:not(pre) > code {
+  font: 400 0.88em/1.4 var(--mono);
+  font-variant-ligatures: none;
+  font-feature-settings: "calt" 0, "liga" 0;
+  color: var(--ink);
+  background: var(--surface-subtle);
+  border: 1px solid var(--grid);
+  border-radius: var(--radius-xs);
+  padding: 0.08em 0.36em;
+}
+
+pre {
+  margin: 32px 0;
+  padding: 20px 24px;
+  background: var(--gray-950);
+  color: var(--gray-050);
+  border: 1px solid var(--gray-800);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+  font: 400 14.5px/1.65 var(--mono);
+  font-variant-ligatures: none;
+  font-feature-settings: "calt" 0, "liga" 0;
+}
+pre code { background: none; border: 0; padding: 0; color: inherit; font-size: inherit; }
+
+/* ---- Right metadata rail (>= 1280px floats beside header) ---- */
+.meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px 24px;
+  margin: -16px 0 48px;
+}
+.meta dt {
+  font-size: var(--body-4);
+  line-height: var(--lh-loose);
+  letter-spacing: 0.01em;
+  color: var(--muted);
+}
+.meta dd {
+  margin: 4px 0 0;
+  font-size: var(--body-3);
+  line-height: 1.5;
+  color: var(--ink);
+}
+@media (min-width: 1280px) {
+  .meta {
+    position: absolute;
+    top: 10px;
+    left: calc(100% + 82px);
+    width: min(240px, calc(50vw - 380px - 48px));
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    margin: 0;
+  }
+}
+
+/* ---- Left sticky Contents TOC (>= 1280px) ---- */
+.toc { display: none; }
+@media (min-width: 1280px) {
+  .toc {
+    display: block;
+    position: fixed;
+    top: 128px;
+    left: max(16px, calc(50% - 380px - 32px - 264px));
+    width: min(264px, calc(50% - 380px - 32px - 16px));
+    font-size: var(--body-3);
+    line-height: 1.35;
+  }
+  .toc-label { font-size: var(--body-3); color: var(--muted); margin: 0 0 8px; }
+  .toc a {
+    display: flex;
+    gap: 8px;
+    color: var(--muted);
+    text-decoration: none;
+    padding: 7px 0;
+    transition: color 0.2s ease, opacity 0.2s ease;
+  }
+  .toc a .n { flex: none; width: 1.4em; font-variant-numeric: tabular-nums; }
+  .toc a:hover, .toc a.done, .toc a.on { color: var(--ink); }
+  .toc a.on { font-weight: 500; }
+  .toc:has(a:is(:hover, :focus-visible)) a:not(:hover, :focus-visible) { opacity: 0.3; color: var(--muted); }
+}
+
+/* ---- At-a-glance KPI band ---- */
+.glance {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  background: var(--grid);
+  border-top: 1px solid var(--grid);
+  border-bottom: 1px solid var(--grid);
+  margin: 0 0 72px;
+}
+.tile { background: var(--page); padding: 18px 16px 16px; container-type: inline-size; }
+.tile .big {
+  font: 400 34px/1.15 var(--serif);
+  font-size: min(34px, 19cqi);
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.tile .cap { font-size: var(--body-3); line-height: 1.5; color: var(--ink2); margin-top: 10px; }
+@media (max-width: 680px) { .glance { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---- Figures & captions ---- */
+figure {
+  margin: 36px 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--grid);
+  border-radius: var(--radius-md);
+  padding: 24px 24px 16px;
+}
+@media (min-width: 800px) {
+  figure, .wide { margin-left: -50px; margin-right: -50px; }
+}
+figcaption, .read {
+  font-size: var(--body-3);
+  line-height: var(--lh-loose);
+  color: var(--muted);
+  margin: 12px 0 0;
+}
+
+/* ---- Tables (hairline rules, no zebra stripes) ---- */
+.scroll { overflow-x: auto; }
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--body-3);
+  line-height: 1.5;
+  margin: 16px 0 8px;
+  border-top: 1px solid var(--axis);
+  border-bottom: 1px solid var(--axis);
+}
+th, td { border-bottom: 1px solid var(--grid); padding: 8px 10px; text-align: left; vertical-align: top; }
+thead th { border-bottom: 1px solid var(--axis); font-weight: 500; color: var(--muted); }
+tbody tr:last-child td { border-bottom: 0; }
+td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* ---- Top reading progress hairline ---- */
+.read-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  width: 100%;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+/* ---- Mode B override: Claude Dev Blog (claude.dev/blog) ---- */
+:root[data-mode="dev"] body {
+  font-size: 18px;
+  line-height: var(--lh-looser);
+  color: #4c4b45;
+}
+:root[data-mode="dev"][data-theme="dark"] body { color: var(--ink2); }
+:root[data-mode="dev"] h1 {
+  font-family: var(--sans);
+  font-size: clamp(26px, 1.1rem + 1vw, 34px);
+  font-weight: 500;
+  line-height: 1.2;
+  font-variation-settings: normal;
+}
+:root[data-mode="dev"] h2 {
+  font-family: var(--mono);
+  font-size: 15.75px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  margin: 48px 0 20px;
+}
+:root[data-mode="dev"] h3 {
+  font-family: var(--mono);
+  font-size: 15.75px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  margin: 36px 0 18px;
+}
+:root[data-mode="dev"] figure {
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+:root[data-mode="dev"] figcaption {
+  border-top: 1px solid var(--grid);
+  margin: 0;
+  padding: 10px 16px;
+}
+
+/* ---- Mode C override: Anthropic Research (anthropic.com/engineering) ---- */
+:root[data-mode="research"] {
+  --measure: 620px;
+}
+:root[data-mode="research"] body {
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.58;
+}
+:root[data-mode="research"] h1,
+:root[data-mode="research"] h2,
+:root[data-mode="research"] h3 {
+  font-family: var(--sans);
+  font-weight: 700;
+  font-variation-settings: normal;
+}
+:root[data-mode="research"] h1 { font-size: clamp(30px, 2.2vw + 16px, 42px); line-height: 1.14; }
+:root[data-mode="research"] h2 { font-size: 26px; line-height: 1.2; margin: 48px 0 24px; }
+:root[data-mode="research"] h3 { font-size: 21px; line-height: 1.25; margin: 40px 0 20px; }
+
+/* ---- Print (US Letter) ---- */
+@page { size: Letter; margin: 0.55in; }
+@media print {
+  :root { --page: #fff; --surface: #fff; --body-1: 15px; --body-large: 17px; --h1: 38px; --h2: 26px; --h3: 18px; }
+  body { background: #fff; font-size: 15px; }
+  main { padding: 0; max-width: none; }
+  .toc, .read-progress, .theme-btn { display: none !important; }
+  figure, .wide { margin-left: 0; margin-right: 0; break-inside: avoid; }
+  section, .glance, tr, li { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+}
