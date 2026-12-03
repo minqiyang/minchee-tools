@@ -14,5 +14,6 @@ Conventions for a skill in this folder:
 | Skill | Purpose |
 |---|---|
 | [claude-article-style](claude-article-style/README.md) | Style HTML reports and long-form pages after the editorial pages on `claude.com` and `anthropic.com`. |
+| [oss-etiquette](oss-etiquette/README.md) | Polite, natural tone for issues, pull requests, review replies, and discussions in public repositories. |
 | [open-in-rex](open-in-rex/README.md) | Continue a Claude Code, Codex, or Antigravity CLI session in a new Rex terminal tab, with the `cresume` command. |
 | [report-writing](report-writing/README.md) | Rules for English reports, analyses, and summaries of findings saved as files. |
