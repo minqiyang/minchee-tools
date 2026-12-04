@@ -28,7 +28,6 @@ ln -s "$PWD/claude-code/skills/oss-etiquette" ~/.claude/skills/oss-etiquette
 
 ## Limits
 
-- It covers tone and framing only. For clear technical content, it refers to a `technical-writing` skill, which this
-  repository does not include.
+- It covers tone and framing only. For clear technical content, pair it with [technical-writing](../technical-writing/README.md).
 - It does not check facts. It tells the agent to verify every number, link, and version before it posts.
 - It does not post anything. It requires the user's approval before any public post or edit.

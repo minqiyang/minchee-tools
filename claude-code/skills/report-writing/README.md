@@ -24,5 +24,5 @@ ln -s "$PWD/claude-code/skills/report-writing" ~/.claude/skills/report-writing
 
 - It covers report prose only. It does not cover chat replies or developer text such as READMEs, commit messages,
   and code comments.
-- It sends developer text to a `technical-writing` skill, which this repository does not include.
+- It sends developer text to [technical-writing](../technical-writing/README.md).
 - It does not check facts. It requires only that a rewrite keep each number, rule, and scope unchanged.
